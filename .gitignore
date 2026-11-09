@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# App data (uploaded images + sqlite db)
+app/data/
+
+# Models / checkpoints
+*.onnx
+*.onnx.classes.json
+*.pt
+*.pth
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# OS
+Thumbs.db
+.DS_Store

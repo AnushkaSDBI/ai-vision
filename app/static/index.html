@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger — image annotation</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#" id="home"><span class="mark">▭</span> Ledger</a>
+  <nav id="tabs" hidden>
+    <button data-tab="label" class="on">Label</button>
+    <button data-tab="dataset">Dataset</button>
+    <button data-tab="export">Export</button>
+  </nav>
+  <div class="crumb" id="crumb"></div>
+</header>
+
+<main id="view-home" class="page">
+  <section class="intro">
+    <h1>Projects</h1>
+    <p>Upload images, draw boxes, tag each image, export to COCO, YOLO or VOC.</p>
+  </section>
+  <form id="newp" class="inline">
+    <input id="newname" placeholder="New project name" autocomplete="off">
+    <button class="solid">Create</button>
+  </form>
+  <table class="plist" id="plist"></table>
+</main>
+
+<main id="view-label" class="workspace" hidden>
+  <aside class="left">
+    <div class="bar">
+      <label class="btn">Upload images<input type="file" id="file" accept="image/*" multiple hidden></label>
+      <select id="filter"><option value="all">All</option><option value="todo">To do</option><option value="done">Done</option></select>
+    </div>
+    <ul id="ilist"></ul>
+  </aside>
+
+  <section class="stage">
+    <div class="stagebar">
+      <span id="imgname" class="mono"></span>
+      <span class="spacer"></span>
+      <button id="prev" title="P">← Prev</button>
+      <button id="next" title="N">Next →</button>
+      <button id="donebtn" class="solid" title="Space">Mark done</button>
+    </div>
+    <div class="canvaswrap" id="wrap">
+      <canvas id="cv"></canvas>
+      <div id="empty" class="empty">Upload images to start.</div>
+    </div>
+    <div class="hint mono">drag = new box · click box = select · arrows nudge · Del removes · 1–9 sets class · N / P · Space = done</div>
+  </section>
+
+  <aside class="right">
+    <h3>Classes</h3>
+    <ul id="classes"></ul>
+    <form id="addc" class="inline"><input id="newc" placeholder="Add class" autocomplete="off"><button>Add</button></form>
+    <h3>Image label</h3>
+    <select id="imglabel"><option value="">— none —</option></select>
+    <div class="row"><button id="suggest">Suggest from model</button></div>
+    <div id="sugg" class="sugg"></div>
+    <h3>Boxes <span id="bcount" class="mono"></span></h3>
+    <ul id="boxes"></ul>
+  </aside>
+</main>
+
+<main id="view-dataset" class="page" hidden></main>
+<main id="view-export" class="page" hidden></main>
+<script src="/static/app.js"></script>
+</body>
+</html>
