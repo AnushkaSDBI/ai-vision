@@ -11,10 +11,15 @@ with a teleported session.
   results & comparison; critical discussion).
 
 ## Decisions
-- Dataset: Oxford-IIIT Pet (37 breeds, ~7.4k images). Still needs course confirmation.
+- Deadline: 30 Nov 2026.
+- Datasets: BOTH, via one dataset-agnostic notebook with a `DATASET` switch.
+  1. Oxford-IIIT Pet (37 breeds, ~7.4k) — ties to the app; saturated (~97%), so "match/beat a reproduced baseline".
+  2. FGVC-Aircraft (100 classes, ~10k) — real headroom; stronger "beat a reproduced baseline" story.
+  Both are in torchvision with official splits. (Stanford Cars considered and rejected: unreliable official download.)
 - Claim framing: "improved over a reproduced baseline under identical settings", published SOTA cited for context.
   Beating published SOTA outright is unrealistic on a student budget.
-- Compute: Colab or Kaggle GPU. Training does not run on the laptop or in the cloud sandbox.
+- Compute: Google Colab + SRH DataLab GPU (both available). Training does not run on the laptop or cloud sandbox.
+- Report format: Word, then final PDF (default; confirm against course template).
 - App stack: FastAPI + plain JS/canvas + SQLite. UI is light/editorial on purpose — not a dark vibecoded theme.
 
 ## Hard rules
