@@ -1,0 +1,6 @@
+# Streamlit front-end (talks to the FastAPI backend in server.py).
+# Versions pinned: streamlit-drawable-canvas breaks the canvas import on newer Streamlit.
+streamlit==1.29.0
+streamlit-drawable-canvas==0.9.3
+requests
+pillow

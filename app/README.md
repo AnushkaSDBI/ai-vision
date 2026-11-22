@@ -6,6 +6,7 @@
 Run from inside the `app/` folder so `server.py` and `static/` resolve.
 
 Features: projects, class list, image upload, bounding boxes (draw / move / resize / nudge),
+zoom (wheel) / pan (alt- or middle-drag) / fit (F), undo (Ctrl+Z),
 per-image label, done flags, train/valid/test split, class-balance stats,
 export to COCO, YOLO, Pascal VOC and folder-per-class.
 

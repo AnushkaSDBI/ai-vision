@@ -23,6 +23,9 @@ with db() as c:
     CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY, project TEXT, filename TEXT, w INTEGER, h INTEGER,
         label TEXT, boxes TEXT DEFAULT '[]', split TEXT DEFAULT 'train', done INTEGER DEFAULT 0, created TEXT DEFAULT CURRENT_TIMESTAMP);
     """)
+    # stats: per-image effort log {sec, draws, edits, dels, ai}. ALTER so pre-existing DBs gain the column.
+    try: c.execute("ALTER TABLE images ADD COLUMN stats TEXT DEFAULT '{}'")
+    except sqlite3.OperationalError: pass
 
 app = FastAPI(title="Annotator")
 
@@ -34,9 +37,12 @@ class Ann(BaseModel):
     label: str | None = None
     boxes: list[dict] = []   # {x,y,w,h,cls} in pixel coords of the original image
     done: bool = False
+    stats: dict = {}         # effort log: {sec, draws, edits, dels, ai}
 
 def img_row(r):
-    d = dict(r); d["boxes"] = json.loads(d["boxes"]); d["done"] = bool(d["done"]); return d
+    d = dict(r); d["boxes"] = json.loads(d["boxes"]); d["done"] = bool(d["done"])
+    d["stats"] = json.loads(d["stats"] or "{}") if "stats" in d.keys() else {}
+    return d
 
 @app.get("/api/projects")
 def projects():
@@ -108,7 +114,8 @@ def image_file(iid: str):
 @app.put("/api/images/{iid}")
 def save_ann(iid: str, a: Ann):
     with db() as c:
-        c.execute("UPDATE images SET label=?, boxes=?, done=? WHERE id=?", (a.label, json.dumps(a.boxes), int(a.done), iid))
+        c.execute("UPDATE images SET label=?, boxes=?, done=?, stats=? WHERE id=?",
+                  (a.label, json.dumps(a.boxes), int(a.done), json.dumps(a.stats), iid))
     return {"ok": True}
 
 @app.delete("/api/images/{iid}")
@@ -165,6 +172,41 @@ def suggest(iid: str):
         raise HTTPException(409, "No model loaded. Set MODEL_PATH to an exported ONNX classifier.")
     return {"suggestions": PREDICTOR(Image.open(IMG / f"{iid}.jpg"))}
 
+# ---- effort metrics ----------------------------------------------------------
+# The app's own measuring instrument: how much time/interaction each image cost, and
+# whether the AI suggestion was used. This is the "measure the AI, don't just ship it"
+# idea -- commercial tools publish speed-up claims with no method; this reports one.
+def _median(xs):
+    xs = sorted(xs); n = len(xs)
+    if n == 0: return 0.0
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+def effort_metrics(imgs):
+    rows = [i["stats"] for i in imgs if i.get("stats")]        # only images that were actually worked on
+    man = [r["sec"] for r in rows if r.get("sec", 0) > 0 and not r.get("ai")]
+    ast = [r["sec"] for r in rows if r.get("sec", 0) > 0 and r.get("ai")]
+    n_ai = sum(1 for r in rows if r.get("ai"))
+    man_med, ast_med = _median(man), _median(ast)
+    return {
+        "images_measured": len(rows),
+        "median_sec_manual": round(man_med, 1),
+        "median_sec_assisted": round(ast_med, 1),
+        # speed-up only means something when both arms have data; null otherwise, not a fake number.
+        "speedup_manual_over_assisted": round(man_med / ast_med, 2) if (man and ast and ast_med) else None,
+        "images_used_ai": n_ai,
+        "ai_usage_rate": round(n_ai / len(rows), 3) if rows else 0.0,
+        "total_boxes_drawn": sum(r.get("draws", 0) for r in rows),
+        "total_edits": sum(r.get("edits", 0) for r in rows),
+        "total_deletes": sum(r.get("dels", 0) for r in rows),
+    }
+
+@app.get("/api/projects/{pid}/metrics")
+def metrics(pid: str):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM projects WHERE id=?", (pid,)).fetchone(): raise HTTPException(404)
+        imgs = [img_row(r) for r in c.execute("SELECT * FROM images WHERE project=?", (pid,))]
+    return effort_metrics(imgs)
+
 # ---- export ------------------------------------------------------------------
 def _load(pid):
     with db() as c:
@@ -206,8 +248,17 @@ def export(pid: str, fmt: str):
         elif fmt == "classification":
             for i in imgs:
                 if i["label"]: z.write(IMG / f"{i['id']}.jpg", f"{i['split']}/{i['label']}/{i['id']}.jpg")
+        elif fmt == "metrics":
+            # per-image effort log + a summary row, for the report's "effort saved" analysis.
+            rows = ["filename,split,boxes,seconds,draws,edits,deletes,used_ai,done"]
+            for i in imgs:
+                s = i["stats"]
+                rows.append(f'{i["filename"]},{i["split"]},{len(i["boxes"])},{s.get("sec",0):.1f},'
+                            f'{s.get("draws",0)},{s.get("edits",0)},{s.get("dels",0)},{int(bool(s.get("ai")))},{int(i["done"])}')
+            z.writestr("effort_log.csv", "\n".join(rows))
+            z.writestr("summary.json", json.dumps(effort_metrics(imgs), indent=2))
         else:
-            raise HTTPException(400, "fmt: coco | yolo | voc | classification")
+            raise HTTPException(400, "fmt: coco | yolo | voc | classification | metrics")
     return Response(buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{name}-{fmt}.zip"'})
 
