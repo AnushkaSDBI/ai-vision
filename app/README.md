@@ -10,7 +10,11 @@ zoom (wheel) / pan (alt- or middle-drag) / fit (F), undo (Ctrl+Z),
 per-image label, done flags, train/valid/test split, class-balance stats,
 export to COCO, YOLO, Pascal VOC and folder-per-class.
 
-Model-assisted labeling: export your trained classifier to ONNX, save the class names as
-`<model>.onnx.classes.json`, then run with `MODEL_PATH=path\model.onnx`. Without it the
-"Suggest from model" button reports that no model is loaded (it never fakes predictions).
-It suggests image-level labels only, not boxes.
+Model-assisted labeling, two kinds:
+- **Auto-label (YOLO boxes):** `pip install ultralytics`, then the "Auto-label with YOLO" button proposes
+  bounding boxes from a pretrained COCO model (set `YOLO_MODEL` to change weights; default `yolo11n.pt`).
+  Missing COCO class names are added to the project. You keep/delete the boxes, then Save.
+- **Suggest (image-level label):** export your trained classifier to ONNX, save the class names as
+  `<model>.onnx.classes.json`, then run with `MODEL_PATH=path\model.onnx`.
+
+Neither is faked: without the dependency/weights, each button reports that it is unavailable.

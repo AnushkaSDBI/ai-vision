@@ -16,6 +16,11 @@ app/data/
 # Notebook checkpoints
 .ipynb_checkpoints/
 
+# Run logs + notebook outputs/datasets (regenerated, large)
+app/*.log
+notebook/outputs/
+notebook/data/
+
 # OS
 Thumbs.db
 .DS_Store

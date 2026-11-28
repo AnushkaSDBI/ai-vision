@@ -2,4 +2,5 @@ fastapi
 uvicorn
 python-multipart
 pillow
-onnxruntime  # optional, only for model suggestions
+onnxruntime  # optional, only for model suggestions (classification)
+ultralytics  # optional, only for YOLO auto-label (box pre-labelling)

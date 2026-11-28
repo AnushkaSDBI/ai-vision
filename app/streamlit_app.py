@@ -150,6 +150,30 @@ with tab_an:
         active = st.radio("Active class (sets box colour)", range(len(classes)),
                           format_func=lambda i: classes[i], horizontal=True)
 
+        # Auto-label: pretrained YOLO proposes boxes, you keep/delete them. New COCO class
+        # names are added to the project automatically (like the reference annotators).
+        with st.expander("🤖 Auto-label with YOLO (pretrained)"):
+            conf = st.slider("Confidence", 0.1, 0.9, 0.25, 0.05, key=f"conf_{im['id']}")
+            st.caption("Adds a pretrained YOLO's boxes (COCO classes); missing class names are created. "
+                       "Delete wrong boxes on the canvas, then Save. Counts as AI-assisted in the effort stats.")
+            if st.button("Run auto-label", key=f"yolo_{im['id']}"):
+                try:
+                    dets = _post(f"/api/images/{im['id']}/detect", params={"conf": conf})["detections"]
+                    cur, new_boxes = list(classes), []
+                    for d in dets:
+                        if d["label"] not in cur:
+                            cur.append(d["label"])
+                        new_boxes.append({"x": d["x"], "y": d["y"], "w": d["w"], "h": d["h"],
+                                          "cls": cur.index(d["label"])})
+                    if cur != classes:
+                        _put(f"/api/projects/{ss.pid}/classes", {"classes": cur})
+                    ss[f"ai_{im['id']}"] = True        # final Save then records this image as AI-assisted
+                    _put(f"/api/images/{im['id']}", {"label": im["label"], "boxes": im["boxes"] + new_boxes,
+                                                     "done": im["done"], "stats": im.get("stats", {})})
+                    st.success(f"Added {len(new_boxes)} YOLO box(es)."); st.rerun()
+                except requests.HTTPError as e:
+                    st.warning(e.response.json().get("detail", "YOLO unavailable (pip install ultralytics on the API)."))
+
         # Zoom magnifies the canvas for precise boxes; the page scrolls to pan. st_canvas has no
         # native zoom/pan, so it is driven via the display size. 1x = fit.
         zoom = st.slider("Zoom (1× = fit)", 1.0, 4.0, 1.0, 0.25,

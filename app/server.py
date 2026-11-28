@@ -151,11 +151,16 @@ def load_predictor():
         import onnxruntime as ort, numpy as np
         sess = ort.InferenceSession(path)
         names = json.loads(Path(path + ".classes.json").read_text())
-        def predict(im: Image.Image, size=224):
+        inp = sess.get_inputs()[0]
+        # Match the model's own input size instead of assuming 224 -- the notebook exports at the
+        # improved model's size (256), so a fixed 224 resize would mismatch the ONNX input shape.
+        # Input is NCHW; the last dim is width. Fall back to 224 if that axis is dynamic.
+        size = inp.shape[-1] if isinstance(inp.shape[-1], int) else 224
+        def predict(im: Image.Image):
             x = np.asarray(im.convert("RGB").resize((size, size)), dtype="float32") / 255.0
             x = (x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
             x = x.transpose(2, 0, 1)[None].astype("float32")
-            logits = sess.run(None, {sess.get_inputs()[0].name: x})[0][0]
+            logits = sess.run(None, {inp.name: x})[0][0]
             e = np.exp(logits - logits.max()); p = e / e.sum()
             top = p.argsort()[::-1][:3]
             return [{"label": names[i], "score": float(p[i])} for i in top]
@@ -171,6 +176,37 @@ def suggest(iid: str):
     if PREDICTOR is None:
         raise HTTPException(409, "No model loaded. Set MODEL_PATH to an exported ONNX classifier.")
     return {"suggestions": PREDICTOR(Image.open(IMG / f"{iid}.jpg"))}
+
+# ---- YOLO box pre-labeling (pretrained, like the reference annotators) --------
+# Proposes boxes with a pretrained Ultralytics YOLO (COCO, 80 classes). The UI maps
+# the returned class names onto the project's labels (creating any that are missing).
+# Lazy-loaded on first use; if ultralytics or the weights are missing, /detect says so
+# instead of failing silently -- the model is never faked.
+YOLO_MODEL = None
+YOLO_ERR = None
+def load_yolo():
+    global YOLO_MODEL, YOLO_ERR
+    try:
+        from ultralytics import YOLO
+        YOLO_MODEL = YOLO(os.environ.get("YOLO_MODEL", "yolo11n.pt"))
+        YOLO_ERR = None
+    except Exception as e:
+        YOLO_ERR = f"{type(e).__name__}: {e}"
+
+@app.post("/api/images/{iid}/detect")
+def detect(iid: str, conf: float = 0.25):
+    p = IMG / f"{iid}.jpg"
+    if not p.exists(): raise HTTPException(404)
+    if YOLO_MODEL is None: load_yolo()
+    if YOLO_MODEL is None:
+        raise HTTPException(409, f"YOLO unavailable: {YOLO_ERR or 'pip install ultralytics on the API'}")
+    res = YOLO_MODEL(str(p), conf=conf, verbose=False)[0]
+    out = []
+    for b in res.boxes:
+        x1, y1, x2, y2 = (float(v) for v in b.xyxy[0].tolist())
+        out.append({"x": round(x1, 1), "y": round(y1, 1), "w": round(x2 - x1, 1), "h": round(y2 - y1, 1),
+                    "label": res.names[int(b.cls[0])], "score": round(float(b.conf[0]), 3)})
+    return {"detections": out}
 
 # ---- effort metrics ----------------------------------------------------------
 # The app's own measuring instrument: how much time/interaction each image cost, and
