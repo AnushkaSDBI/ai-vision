@@ -1,0 +1,15 @@
+.git
+data
+models
+*.onnx
+**/__pycache__
+*.pyc
+.venv
+venv
+*.zip
+cloudflared
+api.log
+run.sh
+requirements-streamlit.txt
+streamlit_app.py
+tools

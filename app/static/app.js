@@ -83,6 +83,8 @@ function renderRight(){
   $('#boxes').innerHTML = im ? im.boxes.map((b,i) => `<li data-i="${i}" class="${i===selBox?'on':''}"><span class="sw" style="background:${colorOf(b.cls)}"></span>${esc(P.classes[b.cls]??'?')}<span class="mono" style="margin-left:auto">${Math.round(b.w)}×${Math.round(b.h)}</span></li>`).join('') : '';
   $('#donebtn').textContent = im?.done ? 'Done ✓ (undo)' : 'Mark done'; $('#imgname').textContent = im ? `${im.filename}  ·  ${im.w}×${im.h}  ·  ${cur+1}/${P.images.length}` : '';
   $('#empty').style.display = im ? 'none' : 'grid';
+  if ($('#noobj')) $('#noobj').checked = !!im?.empty;
+  if ($('#pcount')) $('#pcount').textContent = im && im.polys ? im.polys.length : '';
 }
 $('#boxes').onclick = e => { const li = e.target.closest('li'); if(li){ selBox = +li.dataset.i; renderRight(); draw(); } };
 $('#imglabel').onchange = e => { const im = IM(); if(im){ im.label = e.target.value || null; queueSave(); renderList(); } };
@@ -113,6 +115,8 @@ function draw(){
     ctx.strokeStyle=c; ctx.fillStyle=c+(sel?'30':'14'); ctx.setLineDash(sel?[]:[]); ctx.fillRect(x,y,w,h); ctx.strokeRect(x,y,w,h);
     const t = P.classes[b.cls] ?? '?'; const tw = ctx.measureText(t).width+10; ctx.fillStyle=c; ctx.fillRect(x-1,y-18,tw,18); ctx.fillStyle='#fff'; ctx.fillText(t,x+4,y-5);
     if (sel) handles(b).forEach(([hx,hy]) => { ctx.fillStyle='#fff'; ctx.strokeStyle=c; ctx.fillRect(offX+hx*scale-4,offY+hy*scale-4,8,8); ctx.strokeRect(offX+hx*scale-4,offY+hy*scale-4,8,8); }); });
+  (im.polys||[]).forEach(pg => { const c = colorOf(pg.cls); ctx.strokeStyle=c; ctx.fillStyle=c+'22'; ctx.lineWidth=2; ctx.beginPath();
+    pg.points.forEach((pt,k) => { const X=offX+pt[0]*scale, Y=offY+pt[1]*scale; k ? ctx.lineTo(X,Y) : ctx.moveTo(X,Y); }); ctx.closePath(); ctx.fill(); ctx.stroke(); });
   if (drag && drag.mode==='new') { const r = norm(drag.x0,drag.y0,drag.x1,drag.y1); ctx.strokeStyle=colorOf(activeCls); ctx.setLineDash([5,4]); ctx.strokeRect(offX+r.x*scale,offY+r.y*scale,r.w*scale,r.h*scale); ctx.setLineDash([]); }
 }
 const handles = b => [[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]];
@@ -120,6 +124,7 @@ const norm = (x0,y0,x1,y1) => ({x:Math.min(x0,x1), y:Math.min(y0,y1), w:Math.abs
 cv.onmousedown = e => {
   const im = IM(); if (!im) return;
   if (e.button === 1 || e.altKey) { e.preventDefault(); drag = {mode:'pan', sx:e.clientX, sy:e.clientY, ox:offX, oy:offY}; return; }
+  if (e.button === 0 && $('#sammode').checked) { const q = toImg(e); samAt(clamp(q.x,0,im.w), clamp(q.y,0,im.h)); return; }
   const p = toImg(e); const tol = 8/scale;
   if (selBox>=0) { const b = im.boxes[selBox]; const hs = handles(b);
     for (let k=0;k<4;k++) if (Math.abs(p.x-hs[k][0])<tol && Math.abs(p.y-hs[k][1])<tol) { drag = {mode:'resize', k, b, pre: JSON.stringify(im.boxes)}; return; } }
@@ -145,7 +150,8 @@ addEventListener('mouseup', () => { if (!drag) return;
 /* ---------- save / navigate ---------- */
 function queueSave(){ clearTimeout(saveT); saveT = setTimeout(flush, 350); }
 async function flush(){ const im = IM(); if (!im) return; clearTimeout(saveT); bumpTime();
-  await api('/api/images/'+im.id, J('PUT',{label:im.label, boxes:im.boxes, done:im.done, stats:im.stats||{}})); }
+  await api('/api/images/'+im.id, J('PUT',{label:im.label, boxes:im.boxes, polys:im.polys||[],
+    done:im.done, empty:!!im.empty, stats:im.stats||{}})); }
 async function go(i){ if (i<0 || i>=P.images.length) return; await flush(); cur=i; selBox=-1; renderList(); renderRight(); loadImage(); }
 $('#next').onclick = () => go(cur+1); $('#prev').onclick = () => go(cur-1);
 $('#donebtn').onclick = () => { const im = IM(); if (!im) return; im.done = !im.done; queueSave(); renderRight(); renderList(); if (im.done) go(cur+1); };
@@ -168,6 +174,42 @@ $('#suggest').onclick = async () => { const im = IM(); if (!im) return; const bo
     box.onclick = e => { const b = e.target.closest('button'); if(!b) return; im.label = b.dataset.l; S().ai = 1; queueSave(); renderRight(); renderList(); };
   } catch (err) { box.innerHTML = `<span class="msg">${esc(err.message)}</span>`; } };
 
+/* ---------- AI box/polygon assist ---------- */
+const aimsg = m => $('#aimsg').innerHTML = `<span class="msg">${esc(m)}</span>`;
+
+$('#autolabel').onclick = async () => { const im = IM(); if (!im) return; aimsg('Detecting…');
+  try { const r = await api(`/api/images/${im.id}/detect?conf=0.25`, {method:'POST'});
+    const cur2 = [...P.classes];
+    r.detections.forEach(d => { if (!cur2.includes(d.label)) cur2.push(d.label);
+      im.boxes.push({x:d.x, y:d.y, w:d.w, h:d.h, cls:cur2.indexOf(d.label)}); });
+    if (cur2.length !== P.classes.length) { const rr = await api(`/api/projects/${P.id}/classes`, J('PUT',{classes:cur2})); P.classes = rr.classes; }
+    S().ai = 1; queueSave(); renderClasses(); renderRight(); renderList(); draw();
+    aimsg(`Added ${r.detections.length} COCO box(es) — delete wrong ones, then it saves.`);
+  } catch (err) { aimsg(err.message); } };
+
+$('#openvocab').onclick = async () => { const im = IM(); if (!im) return;
+  if (!P.classes.length) { aimsg('Add at least one class first.'); return; } aimsg('Detecting your labels…');
+  try { const r = await api(`/api/images/${im.id}/detect_open`, J('POST',{labels:P.classes, conf:0.1}));
+    r.detections.forEach(d => im.boxes.push({x:d.x, y:d.y, w:d.w, h:d.h, cls:P.classes.indexOf(d.label)}));
+    S().ai = 1; queueSave(); renderRight(); renderList(); draw();
+    aimsg(`Added ${r.detections.length} box(es) for your labels (any class, any domain).`);
+  } catch (err) { aimsg(err.message); } };
+
+async function samAt(x, y){ const im = IM(); if (!im) return; aimsg('Segmenting…');
+  try { const r = await api(`/api/images/${im.id}/segment`, J('POST',{x, y}));
+    if (r.polygon && r.polygon.length) { (im.polys = im.polys || []).push({points:r.polygon, cls:activeCls});
+      S().ai = 1; queueSave(); renderRight(); draw(); aimsg(`Added polygon (${r.polygon.length} pts) as "${P.classes[activeCls]||'?'}".`); }
+    else aimsg('No mask at that point — click nearer the object centre.');
+  } catch (err) { aimsg(err.message); } }
+
+$('#rmpoly').onclick = () => { const im = IM(); if (!im || !(im.polys||[]).length) return; im.polys.pop(); queueSave(); renderRight(); draw(); };
+$('#noobj').onchange = e => { const im = IM(); if (!im) return; im.empty = e.target.checked; queueSave(); };
+$('#alnext').onclick = async () => { if (!P) return; aimsg('Ranking…');
+  try { const r = await api(`/api/projects/${P.id}/rank`);
+    if (r.ranked && r.ranked.length) { const i = P.images.findIndex(x => x.id === r.ranked[0].id); if (i >= 0) go(i); $('#aimsg').innerHTML=''; }
+    else aimsg('All images are marked done.');
+  } catch (err) { aimsg(err.message); } };
+
 /* ---------- dataset + export ---------- */
 async function renderDataset(){
   await flush(); P = await api('/api/projects/'+P.id); const ims = P.images;
@@ -178,16 +220,27 @@ async function renderDataset(){
   const m = await api('/api/projects/'+P.id+'/metrics');
   const su = m.speedup_manual_over_assisted;
   $('#view-dataset').innerHTML = `<h1>${esc(P.name)}</h1>
-   <div class="stats"><div><b>${ims.length}</b><span>images</span></div><div><b>${done}</b><span>marked done</span></div><div><b>${nb}</b><span>boxes</span></div><div><b>${sp.train}/${sp.valid}/${sp.test}</b><span>train / valid / test</span></div></div>
+   <div class="stats"><div><b>${ims.length}</b><span>images</span></div><div><b>${done}</b><span>marked done</span></div><div><b>${nb}</b><span>boxes</span></div><div><b>${ims.reduce((a,i)=>a+(i.polys?i.polys.length:0),0)}</b><span>polygons</span></div><div><b>${m.images_empty||0}</b><span>no-object</span></div><div><b>${sp.train}/${sp.valid}/${sp.test}</b><span>train / valid / test</span></div></div>
    <h3>Effort — how much the AI saved <span class="mono" style="font-weight:400">(measured, not claimed)</span></h3>
    <div class="stats"><div><b>${m.images_measured}</b><span>images timed</span></div><div><b>${m.median_sec_manual||'—'}s</b><span>median, manual</span></div><div><b>${m.median_sec_assisted||'—'}s</b><span>median, AI-assisted</span></div><div><b>${su?su+'×':'—'}</b><span>speed-up</span></div><div><b>${Math.round(100*m.ai_usage_rate)}%</b><span>used AI</span></div></div>
    <p class="mono">${su ? `AI-assisted labelling was ${su}× faster per image on this set.` : 'Label some images manually and some with the AI suggestion to get a comparison. Export the effort log (CSV) for the report.'}</p>
    <button id="resplit">Re-shuffle split 70/20/10</button>
-   <h3>Class balance</h3><table class="t"><tr><th>Class</th><th>Boxes</th><th></th><th>Images tagged</th></tr>${perCls.map(p=>`<tr><td>${esc(p.c)}</td><td class="mono">${p.boxes}</td><td style="width:50%"><span class="bar6" style="width:${100*p.boxes/mx}%;background:var(--line)"><i style="width:100%;background:var(--ink)"></i></span></td><td class="mono">${p.imgs}</td></tr>`).join('') || '<tr><td class="mono">No classes.</td></tr>'}</table>`;
+   <h3>Class balance</h3><table class="t"><tr><th>Class</th><th>Boxes</th><th></th><th>Images tagged</th></tr>${perCls.map(p=>`<tr><td>${esc(p.c)}</td><td class="mono">${p.boxes}</td><td style="width:50%"><span class="bar6" style="width:${100*p.boxes/mx}%;background:var(--line)"><i style="width:100%;background:var(--ink)"></i></span></td><td class="mono">${p.imgs}</td></tr>`).join('') || '<tr><td class="mono">No classes.</td></tr>'}</table>
+   <h3>Fine-tune a detector on your labels <span class="mono" style="font-weight:400">(GPU, experimental)</span></h3>
+   <p class="mono">Trains a YOLO detector on your corrected boxes, so Auto-label then proposes THIS project's classes. Needs reviewed images in both the train and valid splits.</p>
+   <div class="inline"><label class="mono">Epochs <input id="ftep" type="number" value="20" min="5" max="60" style="width:4em"></label>
+    <button id="ftstart" class="solid">Start fine-tune</button><button id="ftref">Refresh status</button></div>
+   <div id="ftstat" class="mono" style="margin-top:8px"></div>`;
   $('#resplit').onclick = async () => { await api(`/api/projects/${P.id}/resplit`, {method:'POST'}); renderDataset(); };
+  const ftStatus = async () => { try { const s = await api(`/api/projects/${P.id}/finetune/status`); const st = s.state;
+      $('#ftstat').textContent = st==='done' ? `✅ ${s.msg} (train=${s.train}, val=${s.val})`
+        : st==='error' ? `⚠️ ${s.msg}` : st==='idle' ? s.msg : `⏳ ${st}: ${s.msg}`;
+    } catch (e) { $('#ftstat').textContent = e.message; } };
+  $('#ftstart').onclick = async () => { try { await api(`/api/projects/${P.id}/finetune`, J('POST',{epochs:+$('#ftep').value||20})); ftStatus(); } catch (e) { $('#ftstat').textContent = e.message; } };
+  $('#ftref').onclick = ftStatus; ftStatus();
 }
 function renderExport(){
-  const f = [['coco','COCO JSON','One annotation file per split. Detection.'],['yolo','YOLO','Normalised txt labels plus data.yaml.'],['voc','Pascal VOC','One XML per image.'],['classification','Folders by label','Image-level labels, one folder per class.'],['metrics','Effort log (CSV)','Per-image time, clicks, edits; manual vs AI, plus a summary.']];
+  const f = [['coco','COCO JSON','Boxes + polygon segmentation, one file per split.'],['yolo','YOLO','Normalised box labels plus data.yaml.'],['yoloseg','YOLO-seg','Normalised polygon labels plus data.yaml.'],['voc','Pascal VOC','One XML per image (boxes).'],['classification','Folders by label','Image-level labels, one folder per class.'],['metrics','Effort log (CSV)','Per-image time, clicks, edits; manual vs AI, plus a summary.']];
   $('#view-export').innerHTML = `<h1>Export</h1><p class="mono">Splits follow the Dataset tab. Unlabelled images export with empty annotations.</p><div class="dl">${f.map(([k,t,d])=>`<a href="/api/projects/${P.id}/export/${k}"><b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));

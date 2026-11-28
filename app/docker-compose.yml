@@ -1,0 +1,22 @@
+# One command:  docker compose up --build      then open http://localhost:8000
+# GPU:          docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+#
+# The AI buttons download their weights on first use (needs internet once); they land on the
+# annotator-data volume, so a restart doesn't re-download. Without internet the app still runs
+# and the AI buttons report "unavailable" rather than faking a result.
+services:
+  annotator:
+    build:
+      context: .
+      args:
+        TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
+    image: ai-vision-annotator:cpu
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - annotator-data:/data        # db, uploaded images, annotations, downloaded model weights
+    shm_size: 2gb                   # PyTorch needs more than the default 64 MB /dev/shm
+    restart: unless-stopped
+
+volumes:
+  annotator-data:

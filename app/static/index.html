@@ -43,8 +43,10 @@
     <div class="stagebar">
       <span id="imgname" class="mono"></span>
       <span class="spacer"></span>
+      <button id="alnext" title="Active learning: jump to the hardest undone image">Label next ✨</button>
       <button id="prev" title="P">← Prev</button>
       <button id="next" title="N">Next →</button>
+      <label class="chk"><input type="checkbox" id="noobj"> No objects</label>
       <button id="donebtn" class="solid" title="Space">Mark done</button>
     </div>
     <div class="canvaswrap" id="wrap">
@@ -58,12 +60,19 @@
     <h3>Classes</h3>
     <ul id="classes"></ul>
     <form id="addc" class="inline"><input id="newc" placeholder="Add class" autocomplete="off"><button>Add</button></form>
+    <h3>AI assist</h3>
+    <div class="row"><button id="autolabel" title="Pretrained COCO detector">Auto-label (COCO)</button></div>
+    <div class="row"><button id="openvocab" title="YOLO-World with your class names">Detect my labels</button></div>
+    <label class="chk"><input type="checkbox" id="sammode"> SAM: click an object to segment</label>
+    <div id="aimsg" class="sugg"></div>
+
     <h3>Image label</h3>
     <select id="imglabel"><option value="">— none —</option></select>
     <div class="row"><button id="suggest">Suggest from model</button></div>
     <div id="sugg" class="sugg"></div>
     <h3>Boxes <span id="bcount" class="mono"></span></h3>
     <ul id="boxes"></ul>
+    <h3>Polygons <span id="pcount" class="mono"></span> <button id="rmpoly" class="x" title="Remove last polygon">✕ last</button></h3>
   </aside>
 </main>
 

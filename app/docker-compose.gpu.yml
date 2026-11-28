@@ -1,0 +1,18 @@
+# GPU override (needs the NVIDIA Container Toolkit on the host):
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+# Swaps the CPU torch wheel for the CUDA build and reserves the GPU. cu124 = CUDA 12.4;
+# match it to the host driver (cu121 / cu124 / cu128 ...).
+services:
+  annotator:
+    build:
+      args:
+        TORCH_INDEX_URL: https://download.pytorch.org/whl/cu124
+    image: ai-vision-annotator:gpu
+    shm_size: 16gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

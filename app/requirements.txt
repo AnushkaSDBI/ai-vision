@@ -3,4 +3,4 @@ uvicorn
 python-multipart
 pillow
 onnxruntime  # optional, only for model suggestions (classification)
-ultralytics  # optional, only for YOLO auto-label (box pre-labelling)
+ultralytics  # optional: YOLO auto-label, YOLO-World open-vocab detect, and SAM click-to-segment

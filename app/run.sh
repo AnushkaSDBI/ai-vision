@@ -1,34 +1,37 @@
 #!/usr/bin/env bash
-# Restart the whole annotator in one go: backend + Streamlit UI + public tunnel.
+# Start the whole annotator in one process: FastAPI serves BOTH the web UI (static/) and the API
+# on :8000, then a public tunnel. No Streamlit -> no second process, no version pinning, no 502s.
 #   bash run.sh
-# Ctrl+C stops all three. The public URL is printed at the bottom and is DIFFERENT every run
-# (trycloudflare quick-tunnels are ephemeral).
+# Ctrl+C stops the API and the tunnel. The public URL is printed at the bottom and is DIFFERENT
+# every run (trycloudflare quick-tunnels are ephemeral).
 set -e
 cd "$(dirname "$0")"
 
 # 1. stop anything left from the last run
 pkill -f "uvicorn server:app" 2>/dev/null || true
-pkill -f "streamlit run"      2>/dev/null || true
 pkill -f "cloudflared tunnel" 2>/dev/null || true
+pkill -f "streamlit run"      2>/dev/null || true
 sleep 1
 
 # 2. serve the Suggest model if it exists (harmless if the file is missing -- Suggest just stays off).
-#    Street/generic images -> ImageNet.  Pet images -> swap to models/pets_classifier.onnx.
 export MODEL_PATH=models/imagenet_resnet50.onnx
 # export MODEL_PATH=models/pets_classifier.onnx        # your trained pet-breed model
 
-# 3. backend + UI in the background (logs to files so the terminal stays clean)
-python -m uvicorn server:app --port 8000 > api.log 2>&1 &
+# Persistence: point at storage that survives a container restart, so projects + models don't reset.
+# export DATA_DIR=$HOME/annotator-data
+# Open-vocab, SAM and fine-tune auto-download their weights on first use (needs internet once):
+#   WORLD_MODEL=yolov8s-world.pt  SAM_MODEL=mobile_sam.pt  YOLO_MODEL=yolo11n.pt
+
+# 3. the app (UI + API) in the background
+python -m uvicorn server:app --host 0.0.0.0 --port 8000 > api.log 2>&1 &
 API=$!
-STREAMLIT_SERVER_ADDRESS=0.0.0.0 STREAMLIT_SERVER_PORT=8501 \
-    streamlit run streamlit_app.py > ui.log 2>&1 &
-UI=$!
-trap 'kill $API $UI 2>/dev/null' EXIT          # Ctrl+C on the tunnel kills backend+UI too
-echo "backend pid $API, ui pid $UI   (logs: api.log, ui.log)"
-echo "waiting for the API to come up..."
+trap 'kill $API 2>/dev/null' EXIT
+echo "app pid $API  (UI + API on :8000, log: api.log)"
+echo "local:  http://localhost:8000"
+echo "waiting for the server to come up..."
 sleep 3
 
 # 4. public tunnel (foreground) -- grab the https URL it prints
 CF=$(command -v cloudflared || echo ./cloudflared)
 echo "opening tunnel with: $CF"
-"$CF" tunnel --url http://localhost:8501
+"$CF" tunnel --url http://localhost:8000
