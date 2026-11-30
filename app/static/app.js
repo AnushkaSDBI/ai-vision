@@ -19,7 +19,9 @@ function doUndo(){ const u = undo.pop(); if (!u || !P) return; const i = P.image
    shortcut: sec counts wall-clock while the image is open, idle included -- fine for a class MVP,
    not a controlled user study. Upgrade to activity-gated timing if you run a real study. */
 let tTick = 0;
-const S = () => { const im = IM(); if (!im) return {}; im.stats = im.stats || {sec:0,draws:0,edits:0,dels:0,ai:0}; return im.stats; };
+const S = () => { const im = IM(); if (!im) return {}; const s = im.stats = im.stats || {};
+  for (const k of ['sec','draws','edits','dels','ai']) if (typeof s[k] !== 'number' || s[k] !== s[k]) s[k] = 0;  // {} from the DB is truthy; ensure numbers so sec never goes NaN
+  return s; };
 function bumpTime(){ const im = IM(); if (!im || !tTick) return; S().sec += (performance.now() - tTick) / 1000; tTick = performance.now(); }
 const cv = $('#cv'), ctx = cv.getContext('2d');
 
@@ -296,13 +298,13 @@ async function renderDataset(){
   const nb = ims.reduce((a,i)=>a+i.boxes.length,0), done = ims.filter(i=>i.done).length;
   const perCls = P.classes.map((c,k) => ({c, boxes: ims.reduce((a,i)=>a+i.boxes.filter(b=>b.cls===k).length,0), imgs: ims.filter(i=>i.label===c).length}));
   const mx = Math.max(1, ...perCls.map(p => p.boxes));
-  let m = {}; try { m = await api('/api/projects/'+P.id+'/metrics'); } catch (e) { console.warn('dataset: metrics failed —', e.message); }
+  let m = {}, mErr = null; try { m = await api('/api/projects/'+P.id+'/metrics'); } catch (e) { mErr = e.message; console.warn('dataset: metrics failed —', e.message); }
   const su = m.speedup_manual_over_assisted;
   $('#view-dataset').innerHTML = `<h1>${esc(P.name)}</h1>
    <div class="stats"><div><b>${ims.length}</b><span>images</span></div><div><b>${done}</b><span>marked done</span></div><div><b>${nb}</b><span>boxes</span></div><div><b>${ims.reduce((a,i)=>a+(i.polys?i.polys.length:0),0)}</b><span>polygons</span></div><div><b>${m.images_empty||0}</b><span>no-object</span></div><div><b>${sp.train}/${sp.valid}/${sp.test}</b><span>train / valid / test</span></div></div>
    <h3>Effort — how much the AI saved <span class="mono" style="font-weight:400">(measured, not claimed)</span></h3>
    <div class="stats"><div><b>${m.images_measured??'—'}</b><span>images timed</span></div><div><b>${m.median_sec_manual||'—'}s</b><span>median, manual</span></div><div><b>${m.median_sec_assisted||'—'}s</b><span>median, AI-assisted</span></div><div><b>${su?su+'×':'—'}</b><span>speed-up</span></div><div><b>${Math.round(100*(m.ai_usage_rate||0))}%</b><span>used AI</span></div></div>
-   <p class="mono">${su ? `AI-assisted labelling was ${su}× faster per image on this set.` : 'Label some images manually and some with the AI suggestion to get a comparison. Export the effort log (CSV) for the report.'}</p>
+   <p class="mono">${mErr ? `⚠️ effort metrics failed to load — ${esc(mErr)}` : su ? (su >= 1 ? `AI-assisted labelling was ${su}× faster per image on this set.` : `On this set AI-assisted was <b>slower</b> (${su}×). This happens when the model's first-call wait is timed and the assisted images were the dense ones. Compare matched images for a fair number.`) : `${m.images_measured||0} image(s) timed. For a speed-up number, label some images <b>without</b> Auto-label (manual) and some <b>with</b> it.`}</p>
    <button id="resplit">Re-shuffle split 70/20/10</button>
    <h3>Class balance</h3><table class="t"><tr><th>Class</th><th>Boxes</th><th></th><th>Images tagged</th></tr>${perCls.map(p=>`<tr><td>${esc(p.c)}</td><td class="mono">${p.boxes}</td><td style="width:50%"><span class="bar6" style="width:${100*p.boxes/mx}%;background:var(--line)"><i style="width:100%;background:var(--ink)"></i></span></td><td class="mono">${p.imgs}</td></tr>`).join('') || '<tr><td class="mono">No classes.</td></tr>'}</table>
    <h3>AI check — how close the suggestions are to your labels <span class="mono" style="font-weight:400">(precision / recall / F1 @ IoU 0.5)</span></h3>

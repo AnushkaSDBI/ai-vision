@@ -5,6 +5,8 @@ annotation product). It is **general-purpose**: it makes no assumption about the
 set, and its AI assistance works on classes the user invents. This document maps the tool to the three
 requirements set for the platform and reports how it is evaluated.
 
+![The annotation editor: hybrid AI proposes boxes with confidence; the annotator reviews, corrects and marks done](../docs/images/02-editor.png)
+
 ## 1. Meeting the "general-purpose" requirement
 
 The requirement had three parts. Each is addressed by design, not by a special case.
@@ -30,6 +32,12 @@ installed, the button reports "unavailable" rather than returning a fabricated r
 | **Auto-label (boxes)** | pretrained YOLO (COCO-80) | No — 80 fixed classes | Fast path when the labels happen to be everyday objects |
 | **Point → SAM mask** | Segment Anything (MobileSAM) | Class-agnostic — one click traces any object's polygon | Turns boxes-only labelling into polygon segmentation |
 | **Suggest (image label)** | a classifier exported to ONNX | Limited to the classifier's classes | Whole-image classification; this is where Part B's trained model plugs in |
+
+The default engine is **hybrid**: a trained COCO detector carries the common objects and open-vocabulary
+YOLO-World handles the user's own class names, merged and de-duplicated. Objects the detector spots that are
+*not* in the user's class list surface as one-click **"Also detected"** chips:
+
+![Hybrid auto-label on an indoor scene; "Also detected" chips offer one-click vase / potted plant / clock](../docs/images/05-chips.png)
 
 Beyond single-image assistance, the tool closes the loop:
 
@@ -70,34 +78,52 @@ Two things are reported, in `eval/eval_detection.py` and in-app (Dataset → **R
 
 ### Results
 
-Measured with the in-app Run check on a street-scene project — **8 reviewed images, 25 user-defined
-classes, IoU ≥ 0.5**:
+Measured with the in-app Run check — the **hybrid** detector scored against the human boxes — on a
+street-scene project of **31 reviewed images, IoU ≥ 0.5, confidence 0.25**:
 
 | Metric | Value |
 |---|---|
-| Images evaluated (reviewed / Done) | 8 |
-| **Overall precision / recall / F1 @ IoU 0.5** | **0.659 / 0.588 / 0.621** |
+| Images evaluated (reviewed / Done) | 31 |
+| **Overall precision / recall / F1 @ IoU 0.5** | **0.851 / 0.937 / 0.892** |
 | Median seconds / image — manual | `[pending a timed pass]` |
 | Median seconds / image — AI-assisted | `[pending a timed pass]` |
 | Speed-up (manual ÷ assisted) | `[pending a timed pass]` |
 
-The overall figure understates the per-object quality: the detectable classes score well, while background
-and rare classes score zero and drag the macro average down.
+![In-app Run check — the hybrid detector scored against the human boxes, per class and overall](../docs/images/09-runcheck.png)
+
+Per class (the object classes present in the set):
 
 | Class | P | R | F1 | | Class | P | R | F1 |
 |---|---|---|---|---|---|---|---|---|
-| suitcase | 1.00 | 1.00 | 1.00 | | car | 0.80 | 0.73 | 0.76 |
-| clock | 1.00 | 1.00 | 1.00 | | bench | 0.57 | 1.00 | 0.73 |
-| fire hydrant | 1.00 | 1.00 | 1.00 | | person | 0.68 | 0.69 | 0.69 |
-| traffic light | 0.86 | 0.55 | 0.67 | | bus | 1.00 | 0.50 | 0.67 |
-| bicycle | 0.85 | 0.52 | 0.64 | | dog | 0.50 | 1.00 | 0.67 |
-| potted plant | 0.50 | 1.00 | 0.67 | | handbag | 0.27 | 0.57 | 0.36 |
+| bus | 1.00 | 1.00 | 1.00 | | car | 0.86 | 0.98 | 0.92 |
+| dog | 1.00 | 1.00 | 1.00 | | person | 0.85 | 0.96 | 0.90 |
+| train | 1.00 | 1.00 | 1.00 | | traffic light | 0.82 | 1.00 | 0.90 |
+| clock | 1.00 | 1.00 | 1.00 | | handbag | 0.86 | 1.00 | 0.92 |
+| backpack | 1.00 | 1.00 | 1.00 | | bicycle | 0.92 | 1.00 | 0.96 |
+| suitcase | 0.75 | 1.00 | 0.86 | | motorcycle | 0.77 | 0.87 | 0.81 |
+| shoe | 0.67 | 0.67 | 0.67 | | truck | 0.50 | 1.00 | 0.67 |
 
-Zero-scoring classes — `building, window, shops, track` (background *stuff* that object detectors do not
-localise) and `board, ship, clothes, mountain bike, umbrella` (rare or out-of-vocabulary) — account for
-most of the gap between per-object quality and the overall figure. Object detectors box *things*, not
-*stuff*; those regions are labelled by hand. These are the first-pass numbers; the Run check was
-subsequently strengthened to score the hybrid at confidence 0.25 and will be re-run on the GPU box.
+The **hybrid** engine (a trained COCO detector for the 80 common classes + open-vocabulary YOLO-World for
+the rest, merged and de-duplicated) reaches an overall **F1 of 0.892** at IoU 0.5 — a trained detector
+carries the common objects, and because the Run check scores that same engine, the measured number is
+exactly what the annotator is offered. (An earlier open-vocab-only pass at confidence 0.1 scored 0.62;
+most of the gain is the trained COCO half plus a sane confidence threshold.)
+
+**Failure cases** (the brief asks for these):
+
+![Wrong class: a street sign proposed as "window"](../docs/images/11-failure-window.png)
+
+- *Wrong class.* On a street road-sign the open-vocab detector proposes `window 33%` (and a nearby person
+  as `car 73%`) — plausible-but-wrong labels on ambiguous shapes. One click deletes each; low-confidence
+  proposals like this are exactly why the human review step exists.
+
+![Nothing detected: a bridge scene has no discrete objects, so the detector proposes zero boxes](../docs/images/12-failure-empty.png)
+
+- *Nothing detected.* On a photo of a bridge against sky and water the detector returns **0 boxes**: the
+  scene is entirely *stuff* (structure, sky, water) with no discrete object to box. The tool proposes
+  nothing rather than inventing boxes — those regions are drawn by hand or traced with SAM.
+- *Background classes.* `building`, `road`, `track`, `window`-as-a-region are not localisable by an object
+  detector and score near zero; they are labelled manually and excluded from the detection benchmark above.
 
 ## 5. Honest limitations
 

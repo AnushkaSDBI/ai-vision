@@ -1,0 +1,5 @@
+filename,split,boxes,polys,seconds,draws,edits,deletes,used_ai,done,empty
+images - Copy.jpeg,test,26,0,86.9,26,2,0,0,1,0
+images (1) - Copy.jpeg,test,12,0,19.8,0,0,0,1,1,0
+images (2).jpeg,valid,2,0,7.2,0,0,0,1,1,0
+images (3).jpeg,train,5,0,87.7,5,3,0,0,1,0

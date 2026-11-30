@@ -49,11 +49,15 @@ class Ann(BaseModel):
     empty: bool = False      # reviewed and confirmed to contain no target objects (negative example)
     stats: dict = {}         # effort log: {sec, draws, edits, dels, ai}
 
+def _loads(s, default):
+    try: return json.loads(s) if s else default
+    except (ValueError, TypeError): return default      # one corrupt row must not 500 a whole listing/metrics
+
 def img_row(r):
-    d = dict(r); d["boxes"] = json.loads(d["boxes"]); d["done"] = bool(d["done"])
-    d["polys"] = json.loads(d["polys"]) if ("polys" in d.keys() and d["polys"]) else []
+    d = dict(r); d["boxes"] = _loads(d["boxes"], []); d["done"] = bool(d["done"])
+    d["polys"] = _loads(d.get("polys"), []) if "polys" in d.keys() else []
     d["empty"] = bool(d["empty"]) if "empty" in d.keys() else False
-    d["stats"] = json.loads(d["stats"] or "{}") if "stats" in d.keys() else {}
+    d["stats"] = _loads(d.get("stats"), {}) if "stats" in d.keys() else {}
     return d
 
 @app.get("/api/projects")
@@ -566,10 +570,13 @@ def _median(xs):
     if n == 0: return 0.0
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
 
+def _num(x):
+    return x if isinstance(x, (int, float)) and x == x else 0   # tolerate null/NaN/str in a corrupt stats blob
+
 def effort_metrics(imgs):
-    rows = [i["stats"] for i in imgs if i.get("stats")]        # only images that were actually worked on
-    man = [r["sec"] for r in rows if r.get("sec", 0) > 0 and not r.get("ai")]
-    ast = [r["sec"] for r in rows if r.get("sec", 0) > 0 and r.get("ai")]
+    rows = [i["stats"] for i in imgs if isinstance(i.get("stats"), dict) and i["stats"]]  # images worked on
+    man = [_num(r.get("sec")) for r in rows if _num(r.get("sec")) > 0 and not r.get("ai")]
+    ast = [_num(r.get("sec")) for r in rows if _num(r.get("sec")) > 0 and r.get("ai")]
     n_ai = sum(1 for r in rows if r.get("ai"))
     man_med, ast_med = _median(man), _median(ast)
     return {
@@ -581,9 +588,9 @@ def effort_metrics(imgs):
         "speedup_manual_over_assisted": round(man_med / ast_med, 2) if (man and ast and ast_med) else None,
         "images_used_ai": n_ai,
         "ai_usage_rate": round(n_ai / len(rows), 3) if rows else 0.0,
-        "total_boxes_drawn": sum(r.get("draws", 0) for r in rows),
-        "total_edits": sum(r.get("edits", 0) for r in rows),
-        "total_deletes": sum(r.get("dels", 0) for r in rows),
+        "total_boxes_drawn": sum(_num(r.get("draws")) for r in rows),
+        "total_edits": sum(_num(r.get("edits")) for r in rows),
+        "total_deletes": sum(_num(r.get("dels")) for r in rows),
     }
 
 @app.get("/api/projects/{pid}/metrics")
