@@ -4,3 +4,4 @@ python-multipart
 pillow
 onnxruntime  # optional, only for model suggestions (classification)
 ultralytics  # optional: YOLO auto-label, YOLO-World open-vocab detect, and SAM click-to-segment
+git+https://github.com/ultralytics/CLIP.git  # YOLO-World's text encoder; Ultralytics' auto-install fails offline/without git (clip-anytorch is a no-git fallback)

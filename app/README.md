@@ -46,3 +46,4 @@ of the COCO one — start with open-vocab, correct a few images, then fine-tune 
 
 Evaluation: `python eval/eval_detection.py --project <name>` scores the detector against your
 human-verified boxes (precision / recall / F1 at IoU≥0.5) and reports the manual-vs-AI speed-up.
+The same precision/recall/F1 is available in-app under **Dataset → Run check** (identical math).

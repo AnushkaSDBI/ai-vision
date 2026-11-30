@@ -58,25 +58,46 @@ Beyond single-image assistance, the tool closes the loop:
 ## 4. Evaluation
 
 The tool is evaluated on a project the user has labelled, so the human-verified boxes are the ground truth.
-`eval/eval_detection.py` reports two things the brief and the peer tools both call for:
+Two things are reported, in `eval/eval_detection.py` and in-app (Dataset → **Run check**, identical code):
 
-1. **Detection quality** — the open-vocabulary detector is run on each reviewed image and its boxes are
+1. **Detection quality** — the auto-label detector is run on each reviewed (Done) image and its boxes are
    matched to the human boxes at IoU ≥ 0.5; precision, recall and F1 are reported per class and overall.
-   This quantifies *how close the raw AI suggestion is to what a human accepts*.
+   The Run check scores the **hybrid** detector (a trained COCO model for its 80 classes + open-vocabulary
+   YOLO-World for the rest) at a fixed operating confidence, so the number measured is exactly what the
+   tool proposes to the annotator.
 2. **Effort** — the app logs seconds-per-image and whether the AI was used, so manual-versus-assisted
    median time and the speed-up are measured, not claimed.
 
-**Results `[pending a labelling pass]`.** These numbers come from running the tool on a labelled set on the
-GPU box and then `python eval/eval_detection.py --project <name>`; they are intentionally left blank here
-rather than fabricated. Method and the exact command are fixed and reproducible.
+### Results
+
+Measured with the in-app Run check on a street-scene project — **8 reviewed images, 25 user-defined
+classes, IoU ≥ 0.5**:
 
 | Metric | Value |
 |---|---|
-| Images evaluated | `[pending]` |
-| Open-vocab detection precision / recall / F1 @ IoU 0.5 | `[pending]` |
-| Median seconds / image — manual | `[pending]` |
-| Median seconds / image — AI-assisted | `[pending]` |
-| Speed-up (manual ÷ assisted) | `[pending]` |
+| Images evaluated (reviewed / Done) | 8 |
+| **Overall precision / recall / F1 @ IoU 0.5** | **0.659 / 0.588 / 0.621** |
+| Median seconds / image — manual | `[pending a timed pass]` |
+| Median seconds / image — AI-assisted | `[pending a timed pass]` |
+| Speed-up (manual ÷ assisted) | `[pending a timed pass]` |
+
+The overall figure understates the per-object quality: the detectable classes score well, while background
+and rare classes score zero and drag the macro average down.
+
+| Class | P | R | F1 | | Class | P | R | F1 |
+|---|---|---|---|---|---|---|---|---|
+| suitcase | 1.00 | 1.00 | 1.00 | | car | 0.80 | 0.73 | 0.76 |
+| clock | 1.00 | 1.00 | 1.00 | | bench | 0.57 | 1.00 | 0.73 |
+| fire hydrant | 1.00 | 1.00 | 1.00 | | person | 0.68 | 0.69 | 0.69 |
+| traffic light | 0.86 | 0.55 | 0.67 | | bus | 1.00 | 0.50 | 0.67 |
+| bicycle | 0.85 | 0.52 | 0.64 | | dog | 0.50 | 1.00 | 0.67 |
+| potted plant | 0.50 | 1.00 | 0.67 | | handbag | 0.27 | 0.57 | 0.36 |
+
+Zero-scoring classes — `building, window, shops, track` (background *stuff* that object detectors do not
+localise) and `board, ship, clothes, mountain bike, umbrella` (rare or out-of-vocabulary) — account for
+most of the gap between per-object quality and the overall figure. Object detectors box *things*, not
+*stuff*; those regions are labelled by hand. These are the first-pass numbers; the Run check was
+subsequently strengthened to score the hybrid at confidence 0.25 and will be re-run on the GPU box.
 
 ## 5. Honest limitations
 

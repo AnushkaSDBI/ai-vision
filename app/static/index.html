@@ -5,35 +5,91 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ledger — image annotation</title>
 <link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#" id="home"><span class="mark">▭</span> Ledger</a>
+  <a class="brand" href="#" id="home"><span class="brandmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></span> Ledger</a>
   <nav id="tabs" hidden>
     <button data-tab="label" class="on">Label</button>
     <button data-tab="dataset">Dataset</button>
     <button data-tab="export">Export</button>
   </nav>
   <div class="crumb" id="crumb"></div>
+  <span id="gpu" class="pill" hidden></span>
+  <button id="theme" class="ghost" title="Toggle dark / light">☾</button>
 </header>
 
 <main id="view-home" class="page">
-  <section class="intro">
-    <h1>Projects</h1>
-    <p>Upload images, draw boxes, tag each image, export to COCO, YOLO or VOC.</p>
+  <section class="hero">
+    <div class="herotext">
+      <div class="herobadge"><span class="bdot"></span> AI-assisted image annotation</div>
+      <h1>Label images in a fraction of the time.</h1>
+      <p>Draw boxes and polygons on a fast canvas, let the hybrid detector, open-vocabulary AI and SAM
+         pre-label for you, then export to COCO, YOLO, YOLO-seg or Pascal VOC — all in one place.</p>
+      <div class="chips">
+        <span>Detect your own class names</span><span>SAM click-to-mask</span><span>Active learning</span>
+        <span>Fine-tune on your labels</span><span>Precision / recall in-app</span><span>6 export formats</span>
+      </div>
+      <div class="herocta">
+        <button id="tourbtn" class="ghost2">▸ Take a quick tour</button>
+      </div>
+    </div>
+    <div class="herodemo" aria-hidden="true">
+      <svg viewBox="0 0 340 236" role="img">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdd3dc"/><stop offset="1" stop-color="#aeb6c2"/></linearGradient>
+          <linearGradient id="rd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b93a1"/><stop offset="1" stop-color="#6f7684"/></linearGradient>
+          <linearGradient id="scanG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f43f5e" stop-opacity="0"/><stop offset=".5" stop-color="#f97316" stop-opacity=".55"/><stop offset="1" stop-color="#facc15" stop-opacity="0"/></linearGradient>
+        </defs>
+        <rect class="frame" x="1" y="1" width="338" height="234" rx="12" fill="url(#sky)"/>
+        <g clip-path="inset(0 round 12)">
+          <rect x="24" y="40" width="54" height="86" fill="#9aa2b0"/><rect x="30" y="48" width="42" height="70" fill="#8891a0"/>
+          <rect x="250" y="30" width="70" height="96" fill="#949cab"/><rect x="258" y="40" width="54" height="80" fill="#868f9e"/>
+          <polygon points="0,126 340,126 340,236 0,236" fill="url(#rd)"/>
+          <polygon points="150,126 190,126 250,236 90,236" fill="#7c828f"/>
+          <rect x="96" y="150" width="58" height="34" rx="7" fill="#3b4150"/><rect x="104" y="156" width="42" height="14" rx="3" fill="#2a2f3b"/>
+          <rect x="196" y="150" width="46" height="26" rx="6" fill="#c33"/>
+          <rect x="62" y="150" width="14" height="40" rx="6" fill="#2e3340"/><circle cx="69" cy="146" r="7" fill="#d9a06b"/>
+          <rect class="scan" x="-70" y="2" width="70" height="232" fill="url(#scanG)"/>
+        </g>
+        <g class="det d1"><rect x="90" y="142" width="72" height="48" rx="3"/><g class="lab"><rect x="89" y="128" width="58" height="15" rx="3"/><text x="94" y="139">car 94%</text></g></g>
+        <g class="det d2"><rect x="56" y="136" width="26" height="60" rx="3"/><g class="lab"><rect x="55" y="122" width="66" height="15" rx="3"/><text x="60" y="133">person 88%</text></g></g>
+        <g class="det d3"><rect x="192" y="146" width="54" height="34" rx="3"/><g class="lab"><rect x="191" y="132" width="46" height="15" rx="3"/><text x="196" y="143">bus 76%</text></g></g>
+      </svg>
+      <div class="demotag mono"><span class="bdot"></span> hybrid · COCO + open-vocab · detecting…</div>
+    </div>
   </section>
   <form id="newp" class="inline">
-    <input id="newname" placeholder="New project name" autocomplete="off">
-    <button class="solid">Create</button>
+    <input id="newname" placeholder="Name your project…" autocomplete="off">
+    <button class="solid">Create project</button>
   </form>
+  <h3 class="projhead">Your projects</h3>
   <table class="plist" id="plist"></table>
 </main>
 
 <main id="view-label" class="workspace" hidden>
+  <nav class="rail" id="rail">
+    <button data-tool="select" title="Select &amp; draw (V)" aria-label="Select and draw">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M5 3l6.4 15.6 2.2-6.6 6.6-2.2z"/></svg><b>V</b></button>
+    <button data-tool="sam" title="Magic select — SAM click (G)" aria-label="Magic select">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 4v3m0 10v3M4 12h3m10 0h3M6.3 6.3l2 2m7.4 7.4l2 2M17.7 6.3l-2 2m-7.4 7.4l-2 2"/><circle cx="12" cy="12" r="2.4"/></svg><b>G</b></button>
+    <button data-tool="erase" title="Erase — click a box (E)" aria-label="Erase">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M7 20h13"/><path d="M15 4.5l4.5 4.5-8 8H7l-3.3-3.3a1.6 1.6 0 0 1 0-2.3z"/></svg><b>E</b></button>
+    <button data-tool="pan" title="Pan — drag the image (or Alt-drag)" aria-label="Pan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5"/></svg><b>H</b></button>
+    <span class="railgap"></span>
+    <button id="railundo" title="Undo (Ctrl+Z)" aria-label="Undo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9a5 5 0 0 1 0 10H9"/><path d="M4 8l3.2-3M4 8l3.2 3"/></svg></button>
+    <button id="railfit" title="Fit to screen (F)" aria-label="Fit">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg></button>
+  </nav>
   <aside class="left">
     <div class="bar">
-      <label class="btn">Upload images<input type="file" id="file" accept="image/*" multiple hidden></label>
+      <label class="btn" id="uplabel">Upload images<input type="file" id="file" accept="image/*" multiple hidden></label>
       <select id="filter"><option value="all">All</option><option value="todo">To do</option><option value="done">Done</option></select>
     </div>
     <ul id="ilist"></ul>
@@ -47,10 +103,12 @@
       <button id="prev" title="P">← Prev</button>
       <button id="next" title="N">Next →</button>
       <label class="chk"><input type="checkbox" id="noobj"> No objects</label>
+      <button id="helpbtn" title="Keyboard shortcuts (?)">?</button>
       <button id="donebtn" class="solid" title="Space">Mark done</button>
     </div>
     <div class="canvaswrap" id="wrap">
       <canvas id="cv"></canvas>
+      <div id="toolhint" class="toolhint"><span class="dot"></span><span class="tht">Select — click a box, or drag to draw</span></div>
       <div id="empty" class="empty">Upload images to start.</div>
     </div>
     <div class="hint mono">drag = new box · click box = select · arrows nudge · Del removes · 1–9 sets class · N / P · Space = done · wheel = zoom · alt/middle-drag = pan · F = fit · Ctrl+Z = undo</div>
@@ -60,10 +118,19 @@
     <h3>Classes</h3>
     <ul id="classes"></ul>
     <form id="addc" class="inline"><input id="newc" placeholder="Add class" autocomplete="off"><button>Add</button></form>
-    <h3>AI assist</h3>
-    <div class="row"><button id="autolabel" title="Pretrained COCO detector">Auto-label (COCO)</button></div>
-    <div class="row"><button id="openvocab" title="YOLO-World with your class names">Detect my labels</button></div>
-    <label class="chk"><input type="checkbox" id="sammode"> SAM: click an object to segment</label>
+    <h3>AI assist <span id="aistat" class="pill" hidden></span></h3>
+    <div class="row"><button id="autolabel" title="Detect objects with the chosen engine (D)">Auto-label image</button></div>
+    <div class="ainote mono">Hybrid: a trained <b>COCO detector</b> for the 80 everyday classes + <b>open-vocabulary YOLO-World</b> that detects <b>your own class names</b>, merged and de-duplicated.</div>
+    <label class="fld">Engine
+      <select id="engine">
+        <option value="auto">Auto — hybrid (COCO + open-vocab)</option>
+        <option value="coco">COCO detector — 80 everyday classes</option>
+        <option value="world">YOLO-World — open-vocab, any class name</option>
+        <option value="finetuned">Fine-tuned model — trained on your labels</option>
+      </select></label>
+    <label class="fld">Min. confidence <span id="confval" class="mono">0.30</span>
+      <input id="conf" type="range" min="0.1" max="0.9" step="0.05" value="0.3"></label>
+    <div class="mono tiphint">Tools are on the left rail: ⬚ select · ✦ magic (SAM) · ⌫ erase · ✋ pan</div>
     <div id="aimsg" class="sugg"></div>
 
     <h3>Image label</h3>
@@ -73,11 +140,25 @@
     <h3>Boxes <span id="bcount" class="mono"></span></h3>
     <ul id="boxes"></ul>
     <h3>Polygons <span id="pcount" class="mono"></span> <button id="rmpoly" class="x" title="Remove last polygon">✕ last</button></h3>
+    <div id="geo" class="geo" hidden>
+      <div class="geohead">Selected box · <span id="gsrc" class="mono">manual</span></div>
+      <div class="geogrid"><span>X <b id="gx">—</b></span><span>Y <b id="gy">—</b></span><span>W <b id="gw">—</b></span><span>H <b id="gh">—</b></span></div>
+    </div>
   </aside>
 </main>
 
 <main id="view-dataset" class="page" hidden></main>
 <main id="view-export" class="page" hidden></main>
+<div id="help" class="overlay" hidden><div class="sheet"></div></div>
+<div id="tour" hidden>
+  <div id="tourhole"></div>
+  <div id="tourpop">
+    <h4></h4>
+    <p class="ttext"></p>
+    <div class="tnav"><span class="mono tcount"></span>
+      <span><button id="tprev">Back</button> <button id="tdone" class="ghost">Skip</button> <button id="tnext" class="solid">Next</button></span></div>
+  </div>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

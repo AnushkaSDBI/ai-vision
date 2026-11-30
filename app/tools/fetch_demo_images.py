@@ -11,16 +11,18 @@ Roads / sky / buildings are NOT COCO classes and won't auto-box -- draw those by
 import io, json, os, sys, time, urllib.parse, urllib.request
 
 try:
-    import requests  # already installed for the Streamlit UI
+    import requests  # ships with the app's requirements
 except ImportError:
-    sys.exit("pip install requests  (it ships with the Streamlit UI deps)")
+    sys.exit("pip install requests")
 
 API = os.environ.get("ANNOTATOR_API", "http://localhost:8000").rstrip("/")
 PROJECT = os.environ.get("DEMO_PROJECT", "street-demo")
 UA = "ai-vision-demo-fetch/1.0 (educational coursework)"
-SEARCHES = ["street traffic cars", "pedestrian crossing city",
-            "cyclist road", "city bus street", "dog walking street"]
-PER = 4
+SEARCHES = ["street traffic cars", "pedestrian crossing city", "cyclist road",
+            "city bus street", "dog walking street", "crowd people walking city",
+            "parked cars road", "bicycle lane commuters", "market street people",
+            "motorcycle traffic", "train station platform people", "cafe street chairs"]
+PER = int(os.environ.get("DEMO_PER", "8"))   # ~PER x len(SEARCHES) images; raise DEMO_PER for more
 CLASSES = ["person", "car", "bus", "truck", "bicycle",
            "motorcycle", "traffic light", "dog", "cat"]
 

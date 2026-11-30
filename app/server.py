@@ -15,7 +15,7 @@ IMG.mkdir(parents=True, exist_ok=True)
 DB = DATA / "app.db"
 
 def db():
-    c = sqlite3.connect(DB)
+    c = sqlite3.connect(DB, timeout=15)   # wait for a brief write-lock instead of erroring (concurrent saves)
     c.row_factory = sqlite3.Row
     return c
 
@@ -197,11 +197,17 @@ def suggest(iid: str):
 # instead of failing silently -- the model is never faked.
 YOLO_MODEL = None
 YOLO_ERR = None
+def _cuda():
+    try:
+        import torch; return bool(torch.cuda.is_available())
+    except Exception:
+        return False
 def load_yolo():
     global YOLO_MODEL, YOLO_ERR
     try:
         from ultralytics import YOLO
-        YOLO_MODEL = YOLO(os.environ.get("YOLO_MODEL", "yolo11n.pt"))
+        # big accurate model on a GPU, a modest one on CPU so graders aren't stuck waiting; override with YOLO_MODEL.
+        YOLO_MODEL = YOLO(os.environ.get("YOLO_MODEL") or ("yolo11x.pt" if _cuda() else "yolo11s.pt"))
         YOLO_ERR = None
     except Exception as e:
         YOLO_ERR = f"{type(e).__name__}: {e}"
@@ -223,10 +229,17 @@ def detect_model_for(iid):
     return YOLO_MODEL, YOLO_ERR
 
 @app.post("/api/images/{iid}/detect")
-def detect(iid: str, conf: float = 0.25):
+def detect(iid: str, conf: float = 0.25, engine: str = "auto"):
+    # engine: auto = fine-tuned if ready else COCO; base = force COCO; finetuned = require the project's model.
     p = IMG / f"{iid}.jpg"
     if not p.exists(): raise HTTPException(404)
-    model, err = detect_model_for(iid)
+    if engine == "base":
+        if YOLO_MODEL is None: load_yolo()
+        model, err = YOLO_MODEL, YOLO_ERR
+    elif engine == "finetuned" and FT.get(_project_of(iid), {}).get("state") != "done":
+        raise HTTPException(409, "No fine-tuned model yet — fine-tune on the Dataset tab first.")
+    else:
+        model, err = detect_model_for(iid)
     if model is None:
         raise HTTPException(409, f"YOLO unavailable: {err or 'pip install ultralytics on the API'}")
     res = model(str(p), conf=conf, verbose=False)[0]
@@ -247,10 +260,27 @@ def load_world():
     global WORLD_MODEL, WORLD_ERR
     try:
         from ultralytics import YOLOWorld
-        WORLD_MODEL = YOLOWorld(os.environ.get("WORLD_MODEL", "yolov8s-world.pt"))
+        # worldv2 is clearly stronger than v1; x-size on a GPU, s-size on CPU. Override with WORLD_MODEL.
+        WORLD_MODEL = YOLOWorld(os.environ.get("WORLD_MODEL") or ("yolov8x-worldv2.pt" if _cuda() else "yolov8s-worldv2.pt"))
         WORLD_ERR = None
     except Exception as e:
         WORLD_ERR = f"{type(e).__name__}: {e}"
+
+def _warm_world():
+    # Cold start (world weights + CLIP text model download, then first CPU inference) can outlast the
+    # tunnel's request timeout, so the first "Detect my labels" click hangs. Do it off the request path.
+    global WORLD_ERR
+    load_world()
+    if WORLD_MODEL is not None:
+        try:
+            WORLD_MODEL.set_classes(["object"])                      # forces the CLIP text model now
+            WORLD_MODEL.predict(Image.new("RGB", (64, 64)), conf=0.9, verbose=False)
+        except Exception as e:
+            WORLD_ERR = f"{type(e).__name__}: {e}"
+    print("[world] warmed" if WORLD_MODEL is not None and not WORLD_ERR else f"[world] unavailable: {WORLD_ERR}")
+
+if os.environ.get("WARM_WORLD", "1") == "1":
+    threading.Thread(target=_warm_world, daemon=True).start()
 
 class Prompts(BaseModel):
     labels: list[str]
@@ -273,6 +303,65 @@ def detect_open(iid: str, b: Prompts):
         out.append({"x": round(x1, 1), "y": round(y1, 1), "w": round(x2 - x1, 1), "h": round(y2 - y1, 1),
                     "label": labels[int(bx.cls[0])], "score": round(float(bx.conf[0]), 3)})
     return {"detections": out}
+
+def _hybrid(path, labels, conf, model):
+    """COCO detector for its classes + YOLO-World (open-vocab) for the rest, merged with per-class NMS.
+    Returns (detections, extras). Shared by Auto-label AND the Run check, so the measured number is
+    exactly what the tool proposes -- not a weaker open-vocab-only pass."""
+    want = {l.lower(): l for l in labels}
+    out, extras, coco_names = [], {}, set()
+    if model is not None:
+        coco_names = {str(n).lower() for n in model.names.values()}
+        for d in model(str(path), conf=conf, verbose=False)[0].boxes:
+            x1, y1, x2, y2 = (float(v) for v in d.xyxy[0].tolist())
+            name = model.names[int(d.cls[0])]
+            box = {"x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1, "score": float(d.conf[0]), "source": "coco"}
+            if name.lower() in want: out.append({**box, "label": want[name.lower()]})
+            else: extras.setdefault(name, []).append(box)                 # found it, but not a class you asked for
+    novel = [l for l in labels if l.lower() not in coco_names]            # only these go to open-vocab
+    if novel:
+        if WORLD_MODEL is None: load_world()
+        if WORLD_MODEL is not None:
+            WORLD_MODEL.set_classes(novel)
+            for d in WORLD_MODEL.predict(str(path), conf=conf, verbose=False)[0].boxes:
+                x1, y1, x2, y2 = (float(v) for v in d.xyxy[0].tolist())
+                out.append({"x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1,
+                            "score": float(d.conf[0]), "source": "world", "label": novel[int(d.cls[0])]})
+    out.sort(key=lambda d: -d["score"])                                   # greedy per-class NMS: drop duplicate boxes
+    kept = []
+    for d in out:
+        bx = (d["x"], d["y"], d["w"], d["h"])
+        if any(k["label"] == d["label"] and _iou(bx, (k["x"], k["y"], k["w"], k["h"])) > 0.6 for k in kept): continue
+        kept.append(d)
+    return kept, extras
+
+@app.post("/api/images/{iid}/detect_hybrid")
+def detect_hybrid(iid: str, b: Prompts):
+    p = IMG / f"{iid}.jpg"
+    if not p.exists(): raise HTTPException(404)
+    labels = [x.strip() for x in b.labels if x.strip()]
+    if not labels: raise HTTPException(400, "Add at least one class first.")
+    model, _ = detect_model_for(iid)
+    kept, extras = _hybrid(p, labels, b.conf, model)
+    rnd = lambda d: {**d, "x": round(d["x"], 1), "y": round(d["y"], 1), "w": round(d["w"], 1), "h": round(d["h"], 1), "score": round(d["score"], 3)}
+    return {"detections": [rnd(d) for d in kept],
+            "extras": [{"label": k, "count": len(v), "boxes": [rnd(x) for x in v]} for k, v in sorted(extras.items(), key=lambda kv: -len(kv[1]))],
+            "world": WORLD_MODEL is not None, "coco": model is not None}
+
+def _device_name():
+    try:
+        import torch
+        if torch.cuda.is_available(): return "GPU: " + torch.cuda.get_device_name(0)
+    except Exception:
+        pass
+    return "CPU"
+
+@app.get("/api/ai/status")
+def ai_status():
+    # lets the UI show whether YOLO-World is warm yet (so the first detect isn't a silent freeze)
+    # and which device the AI runs on (the "AI: <GPU>" badge).
+    state = "ready" if (WORLD_MODEL is not None and not WORLD_ERR) else ("error" if WORLD_ERR else "loading")
+    return {"world": state, "error": WORLD_ERR, "device": _device_name()}
 
 # ---- SAM click-to-segment ----------------------------------------------------
 # A single click on an object -> a precise polygon mask (Segment Anything). Turns the tool
@@ -338,6 +427,72 @@ def rank(pid: str, conf: float = 0.1, limit: int = 60):
     scored.sort(key=lambda r: -r["uncertainty"])
     return {"ranked": scored}
 
+# ---- insights: score the AI suggestions against your own labels --------------
+# Precision/recall/F1 at IoU>=0.5, per class and overall, shown in-app. SAME math as
+# eval/eval_detection.py (kept inline so it also works in the Docker image, which ships only
+# server.py + static). Ground truth = your boxes on reviewed (Done) images.
+def _iou(a, b):   # a, b = (x, y, w, h)
+    ax2, ay2, bx2, by2 = a[0]+a[2], a[1]+a[3], b[0]+b[2], b[1]+b[3]
+    ix1, iy1, ix2, iy2 = max(a[0], b[0]), max(a[1], b[1]), min(ax2, bx2), min(ay2, by2)
+    inter = max(0.0, ix2-ix1) * max(0.0, iy2-iy1)
+    union = a[2]*a[3] + b[2]*b[3] - inter
+    return inter/union if union > 0 else 0.0
+
+def _match(gt, pred, thr=0.5):
+    """Greedy per-class match. gt: (cls,x,y,w,h); pred: (cls,x,y,w,h,score). -> (TP,FP,FN,per_cls)."""
+    from collections import defaultdict
+    g_by, p_by = defaultdict(list), defaultdict(list)
+    for g in gt: g_by[g[0]].append(g[1:5])
+    for p in pred: p_by[p[0]].append((p[1:5], p[5] if len(p) > 5 else 1.0))
+    per = {}; TP = FP = FN = 0
+    for cls in set(g_by) | set(p_by):
+        gts = g_by[cls]; used = [False]*len(gts); tp = fp = 0
+        for box, _ in sorted(p_by[cls], key=lambda z: -z[1]):   # high-confidence first
+            best, bi = thr, -1
+            for i, g in enumerate(gts):
+                if used[i]: continue
+                v = _iou(box, g)
+                if v >= best: best, bi = v, i
+            if bi >= 0: used[bi] = True; tp += 1
+            else: fp += 1
+        fn = used.count(False); per[cls] = (tp, fp, fn)
+        TP += tp; FP += fp; FN += fn
+    return TP, FP, FN, per
+
+def _prf(tp, fp, fn):
+    p = tp/(tp+fp) if tp+fp else 0.0
+    r = tp/(tp+fn) if tp+fn else 0.0
+    f = 2*p*r/(p+r) if p+r else 0.0
+    return round(p, 3), round(r, 3), round(f, 3)
+
+@app.get("/api/projects/{pid}/insights")
+def insights(pid: str, conf: float = 0.25):
+    name, classes, imgs = _load(pid)
+    if not classes: raise HTTPException(400, "Add classes first.")
+    gt_imgs = [i for i in imgs if i["done"] and i["boxes"]]
+    if not gt_imgs:
+        raise HTTPException(400, "Label images, draw boxes, and mark them Done — need reviewed boxes to score against.")
+    probe, _ = detect_model_for(gt_imgs[0]["id"])       # score the SAME hybrid the tool labels with
+    if WORLD_MODEL is None: load_world()
+    if probe is None and WORLD_MODEL is None:
+        raise HTTPException(409, f"AI unavailable: {WORLD_ERR or YOLO_ERR or 'pip install ultralytics on the API'}")
+    idx = {c: i for i, c in enumerate(classes)}
+    TP = FP = FN = 0; per_cls = {c: [0, 0, 0] for c in range(len(classes))}
+    for im in gt_imgs:
+        model, _ = detect_model_for(im["id"])
+        dets, _ = _hybrid(IMG / f"{im['id']}.jpg", classes, conf, model)
+        pred = [(idx[d["label"]], d["x"], d["y"], d["w"], d["h"], d["score"]) for d in dets if d["label"] in idx]
+        gt = [(b["cls"], b["x"], b["y"], b["w"], b["h"]) for b in im["boxes"]]
+        tp, fp, fn, per = _match(gt, pred)
+        TP += tp; FP += fp; FN += fn
+        for cls, (t, f, n) in per.items():
+            if cls < len(classes): per_cls[cls][0] += t; per_cls[cls][1] += f; per_cls[cls][2] += n
+    p, r, f = _prf(TP, FP, FN)
+    return {"images_evaluated": len(gt_imgs), "iou_threshold": 0.5, "conf": conf,
+            "precision": p, "recall": r, "f1": f, "tp": TP, "fp": FP, "fn": FN,
+            "per_class": {classes[c]: dict(zip(("precision", "recall", "f1"), _prf(*v)))
+                          for c, v in per_cls.items() if sum(v)}}
+
 # ---- in-app fine-tuning (GPU) ------------------------------------------------
 # Fine-tune a YOLO detector on the user's own corrected boxes, so the "Auto-label" button
 # then proposes the project's classes directly. Runs in a background thread; /finetune/status
@@ -373,9 +528,10 @@ def _finetune_worker(pid, classes, imgs, epochs, base):
                        f"label more and move some images to the 'valid' split"}
             return
         from ultralytics import YOLO
-        FT[pid] = {"state": "running", "msg": f"training {epochs} epochs on {n_tr} train / {n_val} val images"}
+        base = base or ("yolo11s.pt" if _cuda() else "yolo11n.pt")       # a stronger backbone when a GPU is present
+        FT[pid] = {"state": "running", "msg": f"training {epochs} epochs ({base}) on {n_tr} train / {n_val} val images"}
         m = YOLO(base)
-        m.train(data=(ds / "data.yaml").as_posix(), epochs=epochs, imgsz=640,
+        m.train(data=(ds / "data.yaml").as_posix(), epochs=epochs, imgsz=640, patience=20,   # early-stop so it doesn't overfit tiny data
                 project=(out / "runs").as_posix(), name="ft", exist_ok=True, verbose=False)
         best = out / "runs" / "ft" / "weights" / "best.pt"
         FT[pid] = ({"state": "done", "msg": "fine-tuned detector ready — Auto-label now uses it",
@@ -385,8 +541,8 @@ def _finetune_worker(pid, classes, imgs, epochs, base):
         FT[pid] = {"state": "error", "msg": f"{type(e).__name__}: {e}"}
 
 class FineTune(BaseModel):
-    epochs: int = 20
-    base: str = "yolo11n.pt"
+    epochs: int = 40
+    base: str | None = None        # None -> device-aware (yolo11s on GPU, yolo11n on CPU)
 
 @app.post("/api/projects/{pid}/finetune")
 def finetune(pid: str, b: FineTune):

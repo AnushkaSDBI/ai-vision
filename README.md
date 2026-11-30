@@ -36,6 +36,7 @@ the app still runs and the AI buttons report "unavailable" rather than faking a 
   AI helps on any domain and any user-defined class.
 - **Label next** — active learning: jump to the image the detector is least sure about.
 - **Fine-tune** — train a detector on your corrected boxes; Auto-label then proposes your project's classes.
+- **AI check** — in-app precision/recall/F1 of the suggestions against your own boxes (IoU ≥ 0.5).
 - "No objects" negative flag, per-image effort logging, class-balance and train/valid/test stats.
 - Export to COCO (boxes + polygons), YOLO, YOLO-seg, Pascal VOC, folder-per-class, and an effort CSV.
 
