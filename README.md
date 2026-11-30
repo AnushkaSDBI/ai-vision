@@ -1,5 +1,7 @@
 # AI Vision
 
+![Ledger — a general-purpose, AI-assisted image annotation tool](docs/images/01-landing.png)
+
 Two deliverables for the SRH AI Vision module:
 
 - **Part A — a general-purpose image annotation platform** (`app/`). A Roboflow-inspired tool, built from
@@ -9,6 +11,8 @@ Two deliverables for the SRH AI Vision module:
   against a reproduced baseline under identical settings, with multi-seed results and significance tests.
 
 ## Part A — annotation platform
+
+![The annotator: hybrid AI pre-labels a street scene; the annotator reviews and corrects](docs/images/02-editor.png)
 
 ### Run
 
@@ -30,17 +34,29 @@ the app still runs and the AI buttons report "unavailable" rather than faking a 
 
 ### Features
 
-- Draw, move and resize boxes on a canvas; SAM click-to-segment for polygons; keyboard-driven review.
-- **Auto-label (COCO)** — pretrained YOLO11, a fast path for everyday objects.
-- **Detect my labels (open-vocab)** — YOLO-World takes the project's *own* class names as prompts, so the
-  AI helps on any domain and any user-defined class.
+- Draw, move and resize boxes on a canvas; **SAM** click-to-segment for polygons; a left tool rail
+  (select · magic · erase · pan) and full keyboard review.
+- **Auto-label — hybrid engine.** A trained **COCO detector** for the 80 everyday classes **+
+  open-vocabulary YOLO-World** for the rest, merged and de-duplicated, at a confidence you set. Pick the
+  engine (hybrid / COCO / YOLO-World / your fine-tuned model) from a dropdown.
+- **Open-vocabulary** — YOLO-World takes the project's *own* class names as prompts, so the AI helps on any
+  domain and any class you invent. "Also detected" chips one-click add objects it found beyond your list.
 - **Label next** — active learning: jump to the image the detector is least sure about.
 - **Fine-tune** — train a detector on your corrected boxes; Auto-label then proposes your project's classes.
-- **AI check** — in-app precision/recall/F1 of the suggestions against your own boxes (IoU ≥ 0.5).
+- **Run check** — in-app precision / recall / F1 of the suggestions against your own boxes (IoU ≥ 0.5),
+  the same numbers the report uses.
 - "No objects" negative flag, per-image effort logging, class-balance and train/valid/test stats.
 - Export to COCO (boxes + polygons), YOLO, YOLO-seg, Pascal VOC, folder-per-class, and an effort CSV.
 
-Stack: FastAPI + SQLite + plain JS/HTML canvas (no build step); Ultralytics YOLO11 / YOLO-World / SAM;
+On a 31-image street set the hybrid detector reaches **precision 0.85 / recall 0.94 / F1 0.89 @ IoU 0.5**
+([`docs/images/09-runcheck.png`](docs/images/09-runcheck.png)).
+
+**Sample export.** A dataset labelled with this tool and exported to COCO — 77 images, 206 boxes/polygons,
+34 classes, split train/valid/test — is here:
+[Google Drive](https://drive.google.com/drive/folders/1yE50UhNvoWroK98IjszgUefD2AGqBiST?usp=sharing)
+(`mixed-demo-coco.zip`, images + `_annotations.coco.json` per split).
+
+Stack: FastAPI + SQLite + plain JS/HTML canvas (no build step); Ultralytics YOLO11x / YOLO-World v2 / SAM;
 ONNX Runtime for the image-level classifier. More detail in [`app/README.md`](app/README.md).
 
 ## Part B — classification experiment
